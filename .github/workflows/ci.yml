@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A pull request only needs its latest commit checked. A run on main waits
+# for the one before it instead of cancelling it, so each one finishes and
+# saves the caches that pull requests start from.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Every action is pinned to a commit, with its version beside it: a tag can
+  # be moved to other code, a commit cannot. `pinact run -u` updates the pins.
+  pinned:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Check that every action is pinned
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: nix shell nixpkgs#pinact -c pinact run --check
+
+  # The app builds only where Xcode runs.
+  ci:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      # Only an exact match is restored, and only main saves, so pull
+      # requests cannot evict the caches each other start from.
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
+          save: ${{ github.ref == 'refs/heads/main' }}
+      # Load the development shell (flake.nix) into the job, so the steps
+      # below run the same commands as a developer does.
+      - uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
+      # The link's build depends only on the revision and the toolchain.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: link
+        with:
+          key: link-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('LINK_REVISION', 'rust-toolchain.toml', 'scripts/build-link.sh') }}
+          path: |
+            build/adroit-link-*
+            build/link-*.built
+            AdroitKit/Frameworks
+            AdroitKit/Sources/AdroitLink/adroit_link_ffi.swift
+      - run: just link
+      - if: github.ref == 'refs/heads/main' && steps.link.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.link.outputs.cache-primary-key }}
+          path: |
+            build/adroit-link-*
+            build/link-*.built
+            AdroitKit/Frameworks
+            AdroitKit/Sources/AdroitLink/adroit_link_ffi.swift
+      - run: just ci

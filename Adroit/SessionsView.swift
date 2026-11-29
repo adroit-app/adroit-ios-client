@@ -41,8 +41,8 @@ struct SessionsView: View {
                 .disabled(server.state != .connected)
         }
         .sheet(isPresented: $starting) {
-            NewSessionView { agent, dir, name in
-                let session = server.start(agent: agent, dir: dir, name: name)
+            NewSessionView { agent, dir, name, permissionMode in
+                let session = server.start(agent: agent, dir: dir, name: name, permissionMode: permissionMode)
                 started = StartedSession(id: session.id)
             }
         }
@@ -106,11 +106,12 @@ struct SessionBadge: View {
 
 struct NewSessionView: View {
     static let agents = ["codex", "claude", "pi", "opencode"]
-    let start: (String, String, String?) -> Void
+    let start: (String, String, String?, String?) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var agent = "codex"
     @State private var dir = ""
     @State private var name = ""
+    @State private var asks = true
 
     var body: some View {
         NavigationStack {
@@ -129,6 +130,15 @@ struct NewSessionView: View {
                 Section("Name (optional)") {
                     TextField("fix the fixture", text: $name)
                 }
+                if Agent.askingPermissionMode(of: agent) != nil {
+                    Section {
+                        Toggle("Ask before acting", isOn: $asks)
+                    } footer: {
+                        Text(
+                            "The agent stops to ask before it edits or runs anything, whatever its settings on the server say."
+                        )
+                    }
+                }
             }
             .navigationTitle("New session")
             .navigationBarTitleDisplayMode(.inline)
@@ -139,7 +149,8 @@ struct NewSessionView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start") {
                         start(
-                            agent, dir.trimmingCharacters(in: .whitespaces), name.trimmingCharacters(in: .whitespaces))
+                            agent, dir.trimmingCharacters(in: .whitespaces), name.trimmingCharacters(in: .whitespaces),
+                            asks ? Agent.askingPermissionMode(of: agent) : nil)
                         dismiss()
                     }
                     .disabled(dir.trimmingCharacters(in: .whitespaces).isEmpty)

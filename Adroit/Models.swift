@@ -155,9 +155,9 @@ final class ServerModel {
     }
 
     /// Starts a new session running `agent` in `dir` on the server.
-    func start(agent: String, dir: String, name: String?) -> SessionModel {
+    func start(agent: String, dir: String, name: String?, permissionMode: String?) -> SessionModel {
         let model = session(UUID().uuidString.lowercased())
-        model.start(agent: agent, dir: dir, name: name)
+        model.start(agent: agent, dir: dir, name: name, permissionMode: permissionMode)
         return model
     }
 
@@ -241,9 +241,10 @@ final class SessionModel {
         state = .failed(reason)
     }
 
-    func start(agent: String, dir: String, name: String?) {
+    func start(agent: String, dir: String, name: String?, permissionMode: String?) {
         let request = SessionRequest.start(
-            id: requestID(), agent: agent, dir: dir, name: name?.isEmpty == false ? name : nil)
+            id: requestID(), agent: agent, dir: dir, name: name?.isEmpty == false ? name : nil,
+            permissionMode: permissionMode)
         if channel == nil {
             startOnAttach = request
         } else {
@@ -251,13 +252,17 @@ final class SessionModel {
         }
     }
 
-    /// Starts the stopped session again, resuming its conversation.
+    /// Starts the stopped session again, resuming its conversation in the
+    /// permission mode it last ran in, for an agent that takes one.
     func resume() {
         guard let summary else { return }
+        let permissionMode =
+            Agent.askingPermissionMode(of: summary.agent) == nil ? nil : conversation.meta.permissionMode
         perform(
             .start(
                 id: requestID(), agent: summary.agent, dir: summary.dir,
-                resume: summary.conversation ?? conversation.meta.conversation, name: summary.name))
+                resume: summary.conversation ?? conversation.meta.conversation, name: summary.name,
+                permissionMode: permissionMode))
     }
 
     func sendDraft(delivery: Delivery?) {

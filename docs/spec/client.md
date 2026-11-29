@@ -19,7 +19,10 @@ again.
 A server's screen lists the sessions it drives, as the server tells them and
 updated as they change, those waiting on the user first.
 
-A new session is started by naming an agent and a folder on the server.
+A new session is started by naming an agent and a folder on the server. A
+Claude Code session started from the app stops to ask before it edits or runs
+anything, unless the user turns that off when starting it; resumed, it keeps
+the mode it last ran in.
 
 ## A session
 

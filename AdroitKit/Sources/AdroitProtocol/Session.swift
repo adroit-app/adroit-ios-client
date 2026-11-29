@@ -310,7 +310,9 @@ public struct Meta: Equatable, Sendable, Decodable {
 
 /// What a client asks on a `session/<id>` stream.
 public enum SessionRequest: Equatable, Sendable, Codable {
-    case start(id: String, agent: String, dir: String, model: String? = nil, resume: String? = nil, name: String? = nil)
+    case start(
+        id: String, agent: String, dir: String, model: String? = nil, resume: String? = nil, name: String? = nil,
+        permissionMode: String? = nil)
     case stop(id: String)
     case subscribe(from: UInt64)
     case prompt(id: String, text: String, delivery: Delivery? = nil)
@@ -319,7 +321,9 @@ public enum SessionRequest: Equatable, Sendable, Codable {
     case tui(id: String)
 
     private enum Key: String, CodingKey {
-        case op, id, agent, dir, model, resume, name, from, text, delivery, ask, reply
+        case op, id, agent, dir, model, resume, name
+        case permissionMode = "permission_mode"
+        case from, text, delivery, ask, reply
     }
 
     public init(from decoder: Decoder) throws {
@@ -331,7 +335,8 @@ public enum SessionRequest: Equatable, Sendable, Codable {
         case "start":
             self = .start(
                 id: try string(.id), agent: try string(.agent), dir: try string(.dir),
-                model: try optional(.model), resume: try optional(.resume), name: try optional(.name))
+                model: try optional(.model), resume: try optional(.resume), name: try optional(.name),
+                permissionMode: try optional(.permissionMode))
         case "stop": self = .stop(id: try string(.id))
         case "subscribe": self = .subscribe(from: try keys.decode(UInt64.self, forKey: .from))
         case "prompt":
@@ -351,7 +356,7 @@ public enum SessionRequest: Equatable, Sendable, Codable {
     public func encode(to encoder: Encoder) throws {
         var keys = encoder.container(keyedBy: Key.self)
         switch self {
-        case .start(let id, let agent, let dir, let model, let resume, let name):
+        case .start(let id, let agent, let dir, let model, let resume, let name, let permissionMode):
             try keys.encode("start", forKey: .op)
             try keys.encode(id, forKey: .id)
             try keys.encode(agent, forKey: .agent)
@@ -359,6 +364,7 @@ public enum SessionRequest: Equatable, Sendable, Codable {
             try keys.encodeIfPresent(model, forKey: .model)
             try keys.encodeIfPresent(resume, forKey: .resume)
             try keys.encodeIfPresent(name, forKey: .name)
+            try keys.encodeIfPresent(permissionMode, forKey: .permissionMode)
         case .stop(let id):
             try keys.encode("stop", forKey: .op)
             try keys.encode(id, forKey: .id)
@@ -387,7 +393,7 @@ public enum SessionRequest: Equatable, Sendable, Codable {
     /// The id the server's `done` or `failed` reply names, if it answers one.
     public var id: String? {
         switch self {
-        case .start(let id, _, _, _, _, _), .stop(let id), .prompt(let id, _, _), .interrupt(let id),
+        case .start(let id, _, _, _, _, _, _), .stop(let id), .prompt(let id, _, _), .interrupt(let id),
             .answer(let id, _, _), .tui(let id):
             id
         case .subscribe: nil

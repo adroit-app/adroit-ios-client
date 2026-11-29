@@ -1,0 +1,12 @@
+/.envrc
+.direnv/
+result
+/.claude/worktrees/
+/build/
+.build/
+.swiftpm/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+/AdroitKit/Frameworks/
+/AdroitKit/Sources/AdroitLink/adroit_link_ffi.swift

@@ -1,0 +1,7 @@
+# The toolchain the pinned adroit-link revision builds with, plus the Apple
+# targets the XCFramework holds: the device, the simulator, and the Mac that
+# runs `swift test`.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+targets = ["aarch64-apple-ios", "aarch64-apple-ios-sim", "aarch64-apple-darwin"]

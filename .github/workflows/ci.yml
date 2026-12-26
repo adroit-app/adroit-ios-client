@@ -4,13 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Checks the app whatever changed.
+  workflow_dispatch:
 
-# A pull request only needs its latest commit checked. A run on main waits
-# for the one before it instead of cancelling it, so each one finishes and
-# saves the caches that pull requests start from.
+# A pull request only needs its latest commit checked. A run on main is never
+# cancelled: the next one compares with its commit alone, so what a cancelled
+# run left unchecked would stay so.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -29,45 +31,102 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: nix shell nixpkgs#pinact -c pinact run --check
+      # The shell is for a Mac, but whether it evaluates shows anywhere.
+      - name: Check the development shell
+        run: nix eval --raw .#devShells.aarch64-darwin.default.drvPath
 
-  # The app builds only where Xcode runs.
-  ci:
-    runs-on: macos-latest
+  # What needs no Mac: the vectors, and the link, which is nearly all of the
+  # build and compiles anywhere (scripts/build-link.sh).
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
+          tool: just
+      - run: just vectors
       # Only an exact match is restored, and only main saves, so pull
       # requests cannot evict the caches each other start from.
-      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
-        with:
-          primary-key: nix-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
-          save: ${{ github.ref == 'refs/heads/main' }}
-      # Load the development shell (flake.nix) into the job, so the steps
-      # below run the same commands as a developer does.
-      - uses: nicknovitski/nix-develop@9be7cfb4b10451d3390a75dc18ad0465bed4932a # v1.2.1
-      # The link's build depends only on the revision and the toolchain.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: link
         with:
-          key: link-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('LINK_REVISION', 'rust-toolchain.toml', 'scripts/build-link.sh') }}
-          path: |
-            build/adroit-link-*
-            build/link-*.built
-            AdroitKit/Frameworks
-            AdroitKit/Sources/AdroitLink/adroit_link_ffi.swift
-      - run: just link
+          key: link-libraries-${{ hashFiles('LINK_REVISION', 'rust-toolchain.toml', 'scripts/build-link.sh') }}
+          path: build/link
+      # The toolchain and the Apple targets rust-toolchain.toml names.
+      - if: steps.link.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+      - if: steps.link.outputs.cache-hit != 'true'
+        run: ./scripts/build-link.sh libraries
       - if: github.ref == 'refs/heads/main' && steps.link.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: ${{ steps.link.outputs.cache-primary-key }}
-          path: |
-            build/adroit-link-*
-            build/link-*.built
-            AdroitKit/Frameworks
-            AdroitKit/Sources/AdroitLink/adroit_link_ffi.swift
-      - run: just ci
+          path: build/link
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: link
+          path: build/link
+          if-no-files-found: error
+          retention-days: 3
+
+  # Whether to take a Mac. Not for what the app does not read, nor for the
+  # merge of a pull request, which was checked before it was merged. A push
+  # straight to main is checked.
+  affected:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app: ${{ steps.app.outputs.affected }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+          # HEAD is the pull request merged into its base.
+          pull_request) affected="$(scripts/app-affected.sh HEAD^1 HEAD)" ;;
+          push)
+            merged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              --jq 'any(.[]; .merged_at != null and .merge_commit_sha == env.GITHUB_SHA)')"
+            if [ "$merged" = true ]; then
+              affected=false
+            else
+              affected="$(scripts/app-affected.sh "$BEFORE" HEAD)"
+            fi
+            ;;
+          *) affected=true ;;
+          esac
+          echo "affected=$affected" | tee -a "$GITHUB_OUTPUT"
+
+  # What only Xcode can do, without Nix: the framework from the link built
+  # above, the format check, the tests and the simulator build.
+  app:
+    needs: [link, affected]
+    if: needs.affected.outputs.app == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: just
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: link
+          path: build/link
+      - run: ./scripts/build-link.sh framework
+      - run: just app

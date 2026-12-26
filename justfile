@@ -15,7 +15,8 @@ link:
     ./scripts/build-link.sh
 
 # Check that the protocol vectors the tests read are those of LINK_REVISION.
-vectors: link
+vectors:
+    ./scripts/build-link.sh source
     diff -u "build/adroit-link-$(tr -d '[:space:]' < LINK_REVISION)/crates/protocol/tests/vectors/protocol.json" AdroitKit/Tests/AdroitProtocolTests/Resources/protocol.json
 
 # Format every source.
@@ -43,5 +44,8 @@ run device="iPhone 17": link
     xcrun simctl install '{{device}}' build/DerivedData/Build/Products/Debug-iphonesimulator/Adroit.app
     xcrun simctl launch '{{device}}' app.adroit.ios
 
+# The checks that need Xcode, which CI runs on a Mac.
+app: fmt-check test build
+
 # Everything CI runs.
-ci: fmt-check vectors test build
+ci: vectors app

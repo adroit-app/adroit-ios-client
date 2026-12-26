@@ -36,8 +36,10 @@ sessions, send prompts and answer asks.
 
 ## Quality gate
 
-Run `just ci` before reporting a change as done. CI runs the same recipe on
-macOS.
+Run `just ci` before reporting a change as done. CI runs the same checks:
+`just vectors` and the link's build on Linux, then `just app` on a Mac, only
+when a change touches what the app is built from (`scripts/app-affected.sh`)
+and not again when a pull request is merged.
 
 ## Layout
 
@@ -49,7 +51,7 @@ macOS.
 | `AdroitKit/Sources/AdroitKit/` | the conversation and session list built from them, the link client, pairing, the Keychain |
 | `AdroitKit/Sources/AdroitLink/` | UniFFI's generated bindings, written by `just link`, not committed |
 | `AdroitKit/Frameworks/` | the XCFramework `just link` builds, not committed |
-| `scripts/` | the link build |
+| `scripts/` | the link build, and what CI asks before it takes a Mac |
 | `docs/` | concept, ADRs, specs |
 
 ## Language
